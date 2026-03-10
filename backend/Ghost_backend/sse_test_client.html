@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GHOST Decision Engine - Real-Time SSE Stream</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+            background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
+            color: #e0e7ff;
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2em;
+            background: linear-gradient(135deg, #a78bfa 0%, #c4b5fd 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+        
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        
+        .scenario-btn {
+            flex: 1;
+            min-width: 200px;
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+            color: white;
+        }
+        
+        .scenario-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(99, 102, 241, 0.3);
+        }
+        
+        .scenario-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        
+        .stream-container {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 12px;
+            padding: 20px;
+            overflow-y: auto;
+            max-height: 600px;
+            font-family: 'Monaco', 'Courier New', monospace;
+            font-size: 0.95em;
+        }
+        
+        .stream-log {
+            margin-bottom: 15px;
+            padding: 12px;
+            border-left: 4px solid #6366f1;
+            background: rgba(99, 102, 241, 0.1);
+            border-radius: 4px;
+        }
+        
+        .log-time {
+            color: #a78bfa;
+            font-size: 0.85em;
+            font-weight: 600;
+        }
+        
+        .log-type {
+            color: #c4b5fd;
+            font-weight: 700;
+            margin: 5px 0;
+        }
+        
+        .module-log {
+            border-left-color: #10b981;
+            background: rgba(16, 185, 129, 0.1);
+        }
+        
+        .module-log .log-type::before {
+            content: '✓ ';
+            color: #10b981;
+        }
+        
+        .final-decision {
+            border-left-color: #f59e0b;
+            background: rgba(245, 158, 11, 0.1);
+            padding: 15px;
+            margin-top: 10px;
+        }
+        
+        .final-decision .log-type::before {
+            content: '📋 ';
+        }
+        
+        .error-log {
+            border-left-color: #ef4444;
+            background: rgba(239, 68, 68, 0.1);
+        }
+        
+        .error-log .log-type::before {
+            content: '✗ ';
+            color: #ef4444;
+        }
+        
+        .ml-status {
+            border-left-color: #ec4899;
+            background: rgba(236, 72, 153, 0.1);
+        }
+        
+        .ml-status .log-type::before {
+            content: '🤖 ';
+        }
+        
+        .scenario-start {
+            border-left-color: #06b6d4;
+            background: rgba(6, 182, 212, 0.1);
+            padding: 15px;
+            font-weight: 600;
+        }
+        
+        .scenario-start .log-type::before {
+            content: '▶ ';
+            color: #06b6d4;
+        }
+        
+        .completion-marker {
+            border-left-color: #8b5cf6;
+            background: rgba(139, 92, 246, 0.15);
+            text-align: center;
+            padding: 15px;
+            font-weight: 600;
+            margin-top: 10px;
+        }
+        
+        .completion-marker::before {
+            content: '✅ ';
+        }
+        
+        .detail {
+            margin-top: 8px;
+            color: #d1d5db;
+            font-size: 0.9em;
+            line-height: 1.4;
+        }
+        
+        .decision-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-weight: 700;
+            margin-top: 8px;
+            font-size: 0.9em;
+        }
+        
+        .decision-action {
+            background: rgba(16, 185, 129, 0.3);
+            border: 1px solid #10b981;
+            color: #86efac;
+        }
+        
+        .decision-path {
+            background: rgba(59, 130, 246, 0.3);
+            border: 1px solid #3b82f6;
+            color: #93c5fd;
+        }
+        
+        .churn-prob {
+            background: rgba(245, 158, 11, 0.3);
+            border: 1px solid #f59e0b;
+            color: #fcd34d;
+        }
+        
+        .status-line {
+            padding: 8px 12px;
+            background: rgba(129, 140, 248, 0.2);
+            border-left: 3px solid #6366f1;
+            margin-bottom: 10px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+        
+        .status-connecting::before {
+            content: '⏳ ';
+        }
+        
+        .status-connected::before {
+            content: '✓ ';
+            color: #10b981;
+        }
+        
+        .status-error::before {
+            content: '✗ ';
+            color: #ef4444;
+        }
+        
+        .clear-btn {
+            margin-top: 15px;
+            padding: 8px 16px;
+            background: rgba(239, 68, 68, 0.2);
+            border: 1px solid #ef4444;
+            color: #fca5a5;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            transition: all 0.3s ease;
+        }
+        
+        .clear-btn:hover {
+            background: rgba(239, 68, 68, 0.3);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>⚡ GHOST Decision Engine - Real-Time SSE Stream</h1>
+        
+        <div class="controls">
+            <button class="scenario-btn" onclick="startScenario(1)">
+                Scenario 1: High Churn Risk
+            </button>
+            <button class="scenario-btn" onclick="startScenario(2)">
+                Scenario 2: Medium Risk
+            </button>
+            <button class="scenario-btn" onclick="startScenario(3)">
+                Scenario 3: Low Risk
+            </button>
+        </div>
+        
+        <div class="stream-container">
+            <div id="stream-log"></div>
+        </div>
+        
+        <button class="clear-btn" onclick="clearLog()">Clear Log</button>
+    </div>
+
+    <script>
+        let eventSource = null;
+        
+        function log(message, type = 'info') {
+            const logContainer = document.getElementById('stream-log');
+            const logEntry = document.createElement('div');
+            logEntry.className = `stream-log ${type}`;
+            
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('en-US', { 
+                hour12: false, 
+                hour: '2-digit', 
+                minute: '2-digit', 
+                second: '2-digit',
+                fractionalSecondDigits: 3
+            });
+            
+            logEntry.innerHTML = `
+                <div class="log-time">${timeStr}</div>
+                <div class="log-type">${type.toUpperCase()}</div>
+                <div class="detail">${message}</div>
+            `;
+            
+            logContainer.appendChild(logEntry);
+            logContainer.scrollTop = logContainer.scrollHeight;
+        }
+        
+        function startScenario(scenarioId) {
+            // Close existing connection
+            if (eventSource) {
+                eventSource.close();
+            }
+            
+            clearLog();
+            log('Connecting to stream...', 'status-connecting');
+            
+            // Build URL
+            const url = `/api/simulate-scenario-stream?scenario_id=${scenarioId}`;
+            
+            // Create EventSource
+            eventSource = new EventSource(url);
+            
+            // Handle incoming messages
+            eventSource.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    
+                    switch(data.type) {
+                        case 'scenario_start':
+                            log(`Starting: ${data.scenario_name}`, 'scenario-start');
+                            break;
+                        
+                        case 'ml_status':
+                            log(`${data.status}`, 'ml-status');
+                            break;
+                        
+                        case 'module_log':
+                            const moduleName = data.module_name || 'Unknown';
+                            const moduleStatus = data.status || 'unknown';
+                            const statusIcon = moduleStatus === 'success' ? '✓' : moduleStatus === 'warning' ? '⚠️' : '✗';
+                            const outputStr = JSON.stringify(data.outputs, null, 2);
+                            log(`${statusIcon} [Module ${data.module_index}] ${moduleName}\n${outputStr}`, 'module-log');
+                            break;
+                        
+                        case 'final_decision':
+                            let decisionHtml = `<strong>Final Decision:</strong> ${data.final_action}`;
+                            decisionHtml += `<div class="decision-badge decision-action">Action: ${data.final_action}</div>`;
+                            decisionHtml += `<div class="decision-badge decision-path">Path: ${data.decision_path}</div>`;
+                            if (data.churn_probability !== null) {
+                                decisionHtml += `<div class="decision-badge churn-prob">Churn: ${(data.churn_probability * 100).toFixed(1)}%</div>`;
+                            }
+                            log(decisionHtml, 'final-decision');
+                            break;
+                        
+                        case 'stream_complete':
+                            log('Pipeline execution complete!', 'completion-marker');
+                            eventSource.close();
+                            eventSource = null;
+                            break;
+                        
+                        case 'error':
+                            log(`Error: ${data.error}`, 'error-log');
+                            eventSource.close();
+                            eventSource = null;
+                            break;
+                        
+                        default:
+                            log(`Unknown event type: ${data.type}`, 'info');
+                    }
+                } catch(e) {
+                    log(`Parse error: ${e.message}`, 'error-log');
+                }
+            };
+            
+            eventSource.onerror = function(error) {
+                log('Connection error or closed', 'status-error');
+                eventSource.close();
+                eventSource = null;
+            };
+        }
+        
+        function clearLog() {
+            document.getElementById('stream-log').innerHTML = '';
+        }
+        
+        // Allow starting with fetch as well (for testing POST)
+        async function startScenarioFetch(scenarioId) {
+            clearLog();
+            log('Connecting via fetch...', 'status-connecting');
+            
+            try {
+                const response = await fetch('/api/simulate-scenario-stream', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ scenario_id: scenarioId })
+                });
+                
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    
+                    for (let i = 0; i < lines.length - 1; i++) {
+                        if (lines[i].startsWith('data: ')) {
+                            const message = lines[i].substring(6);
+                            if (message) {
+                                try {
+                                    const data = JSON.parse(message);
+                                    // Process data same as above
+                                } catch(e) {
+                                    console.error('Parse error:', e);
+                                }
+                            }
+                        }
+                    }
+                    
+                    buffer = lines[lines.length - 1];
+                }
+            } catch (error) {
+                log(`Fetch error: ${error.message}`, 'error-log');
+            }
+        }
+        
+        // Log initial message
+        log('Ready! Click a scenario button to start.', 'status-connected');
+    </script>
+</body>
+</html>
